@@ -109,5 +109,9 @@ class SecureSessionStore implements SessionStore {
       _storage.write(key: _username, value: username);
 
   @override
-  Future<void> clearAll() => _storage.deleteAll();
+  Future<void> clearAll() async {
+    await _delete(_live);
+    await _delete(_pending);
+    await _storage.delete(key: _username);
+  }
 }

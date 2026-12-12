@@ -34,6 +34,7 @@ class SessionManager {
 
   Future<SessionTokens>? _refreshInFlight;
   Future<void>? _leftoverInFlight;
+  SessionTokens? _live;
   bool _leftOnPurpose = false;
   int _generation = 0;
 
@@ -50,6 +51,7 @@ class SessionManager {
   Future<void> _readSavedSession() async {
     final tokens = await _store.readTokens();
     final username = await _store.readUsername();
+    _live = tokens;
     if (tokens == null) {
       status.value = username == null
           ? SessionStatus.signedOut
@@ -59,12 +61,41 @@ class SessionManager {
     status.value = SessionStatus.active;
   }
 
+  Future<SessionTokens?> _readLive() async {
+    final held = _live;
+    if (held != null) return held;
+    final saved = await _store.readTokens();
+    _live = saved;
+    return saved;
+  }
+
+  Future<void> _saveLive(SessionTokens tokens) async {
+    _live = tokens;
+    try {
+      await _store.writeTokens(tokens);
+    } on Object {
+      return;
+    }
+  }
+
+  Future<void> _forgetLive() async {
+    _live = null;
+    try {
+      await _store.clearTokens();
+    } on Object {
+      return;
+    }
+  }
+
   Future<String?> savedUsername() => _store.readUsername();
 
-  Future<DateTime?> sessionEndsAt() async =>
-      (await _store.readTokens())?.sessionEndsAt;
+  Future<DateTime?> sessionEndsAt() async => (await _readLive())?.sessionEndsAt;
 
-  Future<void> signIn(String username, String password) async {
+  Future<void> signIn(
+    String username,
+    String password, {
+    Future<void> Function()? beforeStart,
+  }) async {
     await _closeLeftoverFirst();
     final ApiResponse response;
     try {
@@ -82,11 +113,29 @@ class SessionManager {
       throw const InvalidCredentials();
     }
     final tokens = SessionTokens.fromResponse(response, _now());
+    await _runBeforeStart(beforeStart);
     _generation++;
-    await _store.writeTokens(tokens);
-    await _store.writeUsername(username);
+    await _saveLive(tokens);
+    await _saveUsername(username);
     _leftOnPurpose = false;
     status.value = SessionStatus.active;
+  }
+
+  Future<void> _runBeforeStart(Future<void> Function()? beforeStart) async {
+    if (beforeStart == null) return;
+    try {
+      await beforeStart();
+    } on Object {
+      return;
+    }
+  }
+
+  Future<void> _saveUsername(String username) async {
+    try {
+      await _store.writeUsername(username);
+    } on Object {
+      return;
+    }
   }
 
   Future<void> _closeLeftoverFirst() async {
@@ -98,7 +147,7 @@ class SessionManager {
   }
 
   Future<String> accessToken() async {
-    final tokens = await _store.readTokens();
+    final tokens = await _readLive();
     if (tokens == null) {
       await _markEnded();
       throw const SessionEnded();
@@ -111,7 +160,7 @@ class SessionManager {
   }
 
   Future<String> recoverFromRejection(String rejectedToken) async {
-    final tokens = await _store.readTokens();
+    final tokens = await _readLive();
     if (tokens == null) {
       await _markEnded();
       throw const SessionEnded();
@@ -124,10 +173,19 @@ class SessionManager {
     _leftOnPurpose = true;
     final closed = await _endOnServer();
     final leftover = closed ? null : await _readTokensQuietly();
-    await _store.clearAll();
+    _live = null;
+    await _wipeSavedSession();
     _generation++;
     if (leftover != null) await _keepForLater(leftover);
     status.value = SessionStatus.signedOut;
+  }
+
+  Future<void> _wipeSavedSession() async {
+    try {
+      await _store.clearAll();
+    } on Object {
+      await _forgetLive();
+    }
   }
 
   Future<bool> _endOnServer() async {
@@ -158,7 +216,7 @@ class SessionManager {
 
   Future<SessionTokens?> _readTokensQuietly() async {
     try {
-      return await _store.readTokens();
+      return await _readLive();
     } on Object {
       return null;
     }
@@ -234,7 +292,7 @@ class SessionManager {
   }
 
   Future<SessionTokens> _performRefresh() async {
-    final current = await _store.readTokens();
+    final current = await _readLive();
     if (current == null) {
       await _markEnded();
       throw const SessionEnded();
@@ -243,7 +301,7 @@ class SessionManager {
     try {
       final next = await _exchange(current.refreshToken);
       if (generation != _generation) throw const SessionEnded();
-      await _store.writeTokens(next);
+      await _saveLive(next);
       return next;
     } on SessionEnded {
       if (generation == _generation) await _markEnded();
@@ -267,7 +325,7 @@ class SessionManager {
   }
 
   Future<void> _markEnded() async {
-    await _store.clearTokens();
+    await _forgetLive();
     if (_leftOnPurpose) return;
     status.value = SessionStatus.ended;
   }

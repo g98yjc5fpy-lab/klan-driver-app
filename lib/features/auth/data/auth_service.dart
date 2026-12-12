@@ -16,10 +16,13 @@ class AuthService {
   Future<void> signIn(String username, String password) async {
     final cleaned = username.trim();
     final previous = await _session.savedUsername();
-    await _session.signIn(cleaned, password);
     final sameDriver =
         previous != null && previous.toLowerCase() == cleaned.toLowerCase();
-    if (!sameDriver) await _cache.clearEntries();
+    await _session.signIn(
+      cleaned,
+      password,
+      beforeStart: sameDriver ? null : _cache.clearEntries,
+    );
   }
 
   Future<void> signOut() async {
