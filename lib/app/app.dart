@@ -61,10 +61,11 @@ class SessionGate extends ConsumerWidget {
     final status = ref.watch(sessionStatusProvider);
     ref.listen(sessionStatusProvider, (previous, next) {
       if (next == SessionStatus.signedOut) {
-        ref.invalidate(performanceProvider);
-        ref.invalidate(driverProvider);
-        ref.invalidate(shellTabProvider);
-        ref.invalidate(recordsAreaProvider);
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _forgetScreens(ref),
+        );
+      } else if (previous == SessionStatus.signedOut) {
+        _forgetScreens(ref);
       }
     });
     return switch (status) {
@@ -72,4 +73,11 @@ class SessionGate extends ConsumerWidget {
       SessionStatus.active || SessionStatus.ended => const HomeShell(),
     };
   }
+}
+
+void _forgetScreens(WidgetRef ref) {
+  ref.invalidate(performanceProvider);
+  ref.invalidate(driverProvider);
+  ref.invalidate(shellTabProvider);
+  ref.invalidate(recordsAreaProvider);
 }
