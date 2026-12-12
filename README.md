@@ -126,7 +126,7 @@ Drivers should not have to type a password every day, but the API limits how lon
 - The session has a hard cap of four days, and refreshing never extends it. When less than 24 hours are left, Home shows a small "Sign in again soon to keep your data fresh" notice with Later and Sign in now buttons. If the session does end, the driver sees a "Welcome back" sheet with their username already filled in, and their saved numbers stay on screen behind it. They only have to type a password.
 - Only a definite 401 ends the session. A timeout, a 503 or a bad signal never signs anyone out.
 - The phone's clock is only used to decide when to show the "sign in again soon" notice. It never decides that a session is over. If the clock says the session has run out, the app asks the server, and only the server's answer signs the driver out. So a wrong or changed clock can't throw someone out, and with no signal the driver simply stays in with their saved numbers.
-- Signing out clears the phone straight away. The server is told to close the session first, with a refreshed token if the old one has timed out. If there is no signal, the app keeps only the session's tokens in the secure storage, and closes the session the next time the app opens or a driver signs in with a connection. They are deleted as soon as the server confirms, or when the session would have ended anyway.
+- Signing out clears the phone straight away. The server is told to close the session first, with a refreshed token if the old one has timed out. If there is no signal, the app keeps only the session's tokens in the secure storage, and closes the session the next time the app opens or a driver signs in with a connection. They are deleted as soon as the server confirms, or when the session would have ended anyway. The old session is always closed before a new sign-in is made, never after it, so closing an old session can never cut short the one the driver has just started.
 - Sign-in problems get their own wording. A wrong password says so, a locked account says the same thing, and a busy server or no signal is not blamed on the password.
 
 ### Security
@@ -135,7 +135,7 @@ Drivers should not have to type a password every day, but the API limits how lon
 - No secrets in the repo: no credentials, no keystore, no keys. The signing key lives only in the CI pipeline's secrets.
 - HTTPS only. Cleartext traffic is switched off in the Android manifest, and cloud backup is off so the saved numbers don't leave the phone.
 - The screen privacy switch: by default the app asks Android to block screenshots and hide its contents in the recent-apps view (`FLAG_SECURE`), because the numbers are personal. It can be turned off in Settings. I chose "on" as the default and let the driver choose, rather than the other way round.
-- When a driver signs out, saved numbers and tokens are wiped. If a different driver signs in on the same phone, the previous driver's numbers are cleared first, even if the secure storage was lost in between.
+- When a driver signs out, saved numbers and tokens are wiped. The database is set to overwrite deleted data and is compacted straight after, so the old numbers are not left behind in unused space. If a different driver signs in on the same phone, the previous driver's numbers are cleared first, even if the secure storage was lost in between.
 - Errors never show raw exceptions, stack traces or server text. Every failure is a typed value that maps to plain wording and a recovery action.
 
 What I decided not to do, and why:
@@ -368,7 +368,7 @@ Why it is like this:
 
 ## Testing, and the chaos folder
 
-There are 215 tests and `flutter analyze` reports no issues. The tests cover roughly 88% of the lines in the files they touch.
+There are 220 tests and `flutter analyze` reports no issues. The tests cover roughly 88% of the lines in the files they touch.
 
 | Where | What it checks |
 |---|---|
@@ -386,6 +386,7 @@ Most tests check that the happy path works. I added `test/chaos` because the rea
 
 - `data_chaos_test.dart`: the API changes under the app. Unknown areas, units and directions, a broken measure or record, missing fields, a missing name, odd paging numbers, and values like `25.0` where a whole number was expected. The overall score is the only thing whose absence is allowed to be fatal.
 - `session_chaos_test.dart`: the phone and the network misbehave. A broken keystore at launch, a full disk, signing out with a failing disk, a logout request that never answers, a captive portal, redirects, a corrupt cache entry coming back after a 304, five refreshes at once making one request, and a lost refresh answer that must not be retried.
+- `sign_out_then_in_test.dart`: signing out and straight back in, against a pretend server that is slow to confirm the sign-out, and one where closing a session ends every session of that driver. The new session must survive in both.
 - `screen_chaos_test.dart`: the driver misbehaves, or the screen is odd. Ten refresh taps, double-tapping Sign in, an empty page that must stop the list, duplicate records, landscape, a 320 × 480 phone, a tablet, very long names, nonsense saved settings and a late answer after signing out.
 
 Several of these failed when I first wrote them, and I fixed the app rather than the tests. That is how things like the blank screen on a corrupt database and the unreadable-measure crash got found.

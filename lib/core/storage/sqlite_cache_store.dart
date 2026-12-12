@@ -17,6 +17,13 @@ class SqliteCacheStore implements CacheStore {
     final db = await openDatabase(
       p.join(base, _fileName),
       version: 1,
+      onConfigure: (db) async {
+        try {
+          await db.rawQuery('PRAGMA secure_delete = ON');
+        } on Object {
+          return;
+        }
+      },
       onCreate: (db, version) async {
         await db.execute(
           'CREATE TABLE $_entries ('
@@ -74,7 +81,18 @@ class SqliteCacheStore implements CacheStore {
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
-  Future<void> clearEntries() => _db.delete(_entries);
+  Future<void> clearEntries() async {
+    await _db.delete(_entries);
+    await _compact();
+  }
+
+  Future<void> _compact() async {
+    try {
+      await _db.execute('VACUUM');
+    } on Object {
+      return;
+    }
+  }
 
   @override
   Future<String?> readSetting(String key) async {
@@ -97,5 +115,6 @@ class SqliteCacheStore implements CacheStore {
   Future<void> clearAll() async {
     await _db.delete(_entries);
     await _db.delete(_settings);
+    await _compact();
   }
 }

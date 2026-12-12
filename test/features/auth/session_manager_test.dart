@@ -391,6 +391,24 @@ void main() {
       },
     );
 
+    test('the old session is closed before the new sign in is made', () async {
+      final calls = <String>[];
+      final harness = _Harness((request) async {
+        calls.add(request.url.path);
+        if (request.url.path.endsWith('/auth/login')) return _tokens();
+        return http.Response('', 204);
+      });
+      harness.store.pendingLogout = SessionTokens(
+        accessToken: 'access-1',
+        refreshToken: 'refresh-1',
+        accessExpiresAt: harness.clock.add(const Duration(minutes: 5)),
+        sessionEndsAt: harness.clock.add(const Duration(days: 2)),
+      );
+      await harness.manager.signIn('driver', 'secret');
+      expect(calls, ['/test/v1/auth/logout', '/test/v1/auth/login']);
+      expect(harness.store.pendingLogout, isNull);
+    });
+
     test('opening the app with a signal closes it in the background', () async {
       final calls = <String>[];
       final harness = _Harness((request) async {

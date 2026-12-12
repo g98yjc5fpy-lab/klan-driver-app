@@ -65,6 +65,7 @@ class SessionManager {
       (await _store.readTokens())?.sessionEndsAt;
 
   Future<void> signIn(String username, String password) async {
+    await _closeLeftoverFirst();
     final ApiResponse response;
     try {
       response = await _transport.send(
@@ -86,7 +87,14 @@ class SessionManager {
     await _store.writeUsername(username);
     _leftOnPurpose = false;
     status.value = SessionStatus.active;
-    unawaited(endLeftoverSession());
+  }
+
+  Future<void> _closeLeftoverFirst() async {
+    try {
+      await endLeftoverSession().timeout(logoutPatience);
+    } on Object {
+      return;
+    }
   }
 
   Future<String> accessToken() async {
