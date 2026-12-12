@@ -24,12 +24,23 @@ String _flutterRoot() {
   return 'C:/flutter';
 }
 
+File? _materialIcons() {
+  final fonts = Directory(
+    '${_flutterRoot()}/bin/cache/artifacts/material_fonts',
+  );
+  if (!fonts.existsSync()) return null;
+  for (final entity in fonts.listSync()) {
+    if (entity is File &&
+        entity.path.toLowerCase().endsWith('materialicons-regular.otf')) {
+      return entity;
+    }
+  }
+  return null;
+}
+
 Future<void> loadAppFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
   await _load('Onest', 'assets/fonts/Onest.ttf');
-  final flutterRoot = _flutterRoot();
-  await _load(
-    'MaterialIcons',
-    '$flutterRoot/bin/cache/artifacts/material_fonts/materialicons-regular.otf',
-  );
+  final icons = _materialIcons();
+  if (icons != null) await _load('MaterialIcons', icons.path);
 }
