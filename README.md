@@ -152,7 +152,7 @@ Two GitHub Actions workflows live in `.github/workflows`.
 
 - **Format, analyze and test.** Checks `dart format`, runs `flutter analyze`, then runs the whole test suite with coverage and prints the line coverage in the job summary. Packages are installed with `--enforce-lockfile`, so the build uses exactly the versions in `pubspec.lock`.
 - **Release build check.** Builds a release APK, so a change that breaks the real build (not just the tests) turns the run red.
-- **Dependencies.** Fails if `pubspec.lock` is out of step with `pubspec.yaml`, and lists packages that have newer versions. Dependabot also opens weekly pull requests for packages and for the actions themselves.
+- **Dependencies.** Fails if `pubspec.lock` is out of step with `pubspec.yaml`, and lists packages that have newer versions.
 - **Secret scan.** Runs gitleaks over the whole history, because the one thing that must never be in this repository is a credential or a key.
 
 **`release.yml`** runs when I push a tag like `v1.0.0` (and can be started by hand to get a test build without publishing). It:
@@ -232,7 +232,7 @@ In rough order of how much I think they'd matter:
 7. **Add certificate pinning with backup pins**, once there is a plan for rotating certificates.
 8. **Add Luganda and Swahili** (and a plain-language pass on every message), since the people using this may not read English comfortably.
 9. **Add trends**, such as how this month compares with the last, once the API offers more than one period.
-10. **Pin the GitHub Actions to commit hashes** instead of version tags, and add a scheduled dependency and licence report.
+10. **Keep dependencies fresh automatically** with a scheduled update bot and a licence report, and pin the GitHub Actions to commit hashes instead of version tags.
 11. **A TalkBack audit** by someone who relies on a screen reader, since I could only check labels and sizes in tests.
 
 ## A walk through the screens
