@@ -87,15 +87,15 @@ jobs:
       - name: Name the APK and write its checksum
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/klan-driver-${{ steps.version.outputs.name }}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/klan-driver-app-${{ steps.version.outputs.name }}.apk"
           cd dist
-          sha256sum "klan-driver-${{ steps.version.outputs.name }}.apk" > "klan-driver-${{ steps.version.outputs.name }}.apk.sha256"
-          cat "klan-driver-${{ steps.version.outputs.name }}.apk.sha256"
+          sha256sum "klan-driver-app-${{ steps.version.outputs.name }}.apk" > "klan-driver-app-${{ steps.version.outputs.name }}.apk.sha256"
+          cat "klan-driver-app-${{ steps.version.outputs.name }}.apk.sha256"
 
       - name: Verify the signature
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs "dist/klan-driver-${{ steps.version.outputs.name }}.apk" | tee signature.txt
+          "$APKSIGNER" verify --verbose --print-certs "dist/klan-driver-app-${{ steps.version.outputs.name }}.apk" | tee signature.txt
           if grep -qi "Android Debug" signature.txt; then
             echo "The APK is signed with the debug key"
             exit 1
@@ -103,7 +103,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: klan-driver-${{ steps.version.outputs.name }}
+          name: klan-driver-app-${{ steps.version.outputs.name }}
           path: dist/
           retention-days: 30
 
@@ -119,5 +119,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" dist/* \
-            --title "Klan Driver ${GITHUB_REF_NAME}" \
+            --title "Klan Driver App ${GITHUB_REF_NAME}" \
             --generate-notes

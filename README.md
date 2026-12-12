@@ -27,14 +27,14 @@ I built it over one weekend as the take-home assignment. This README starts with
 
 The quickest way to try it is the signed APK on the [Releases page](../../releases). It is built and signed by the CI pipeline in this repository, not on my laptop.
 
-1. Open the latest release on an Android phone (7.0 or later) and download `klan-driver-<version>.apk`.
+1. Open the latest release on an Android phone (7.0 or later) and download `klan-driver-app-<version>.apk`.
 2. Open the file. Android will ask you to allow installs from the browser or files app that you used. Allow it for this one install.
 3. Open **Klan Driver** and sign in with the username and password Klan sent.
 
 Each release also has a `.sha256` file next to the APK, so you can check the download is the one the pipeline built:
 
 ```bash
-sha256sum -c klan-driver-<version>.apk.sha256
+sha256sum -c klan-driver-app-<version>.apk.sha256
 ```
 
 ## How to build and run it
@@ -157,11 +157,13 @@ Two GitHub Actions workflows live in `.github/workflows`.
 
 **`release.yml`** runs when I push a tag like `v1.0.0` (and can be started by hand to get a test build without publishing). It:
 
-1. checks that the tag matches the version in `pubspec.yaml`, so a release can't be labelled wrongly;
+1. checks that the tag matches the version in `pubspec.yaml`, so a release can't be labelled wrongly. Every release is named "Klan Driver App" plus its version, for example `Klan Driver App v1.0.0` with `klan-driver-app-1.0.0.apk`;
 2. runs analyze and the tests again, because a release should never skip them;
 3. rebuilds the signing key from repository secrets into a temporary file, builds the APK with `--obfuscate` and separate debug symbols, and deletes the key file straight afterwards;
 4. runs `apksigner verify` and fails if the APK is signed with the debug key, so an unsigned or wrongly signed build can't be published by mistake;
 5. writes a SHA-256 checksum, and creates the GitHub Release with the APK, the checksum and generated release notes. The debug symbols are kept as a build artifact (not in the public release), so a crash trace can be read later.
+
+To make a new release I raise the version in `pubspec.yaml` (for example `1.0.1+2`, where the number after the plus must go up so Android accepts it as an update) and push a matching tag (`v1.0.1`). The latest release is always at the `releases/latest` address of this repository.
 
 The signing key never touches the repository. It is stored as four repository secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), and `.gitignore` also blocks keystores and `key.properties` as a second guard. Locally, `android/app/build.gradle.kts` reads the same four values from a git-ignored `android/key.properties` or from environment variables. If neither exists, a local build falls back to the debug key, so anyone can still build the project without my key.
 
