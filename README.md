@@ -31,6 +31,8 @@ The quickest way to try it is the signed APK on the [Releases page](../../releas
 2. Open the file. Android will ask you to allow installs from the browser or files app that you used. Allow it for this one install.
 3. Open **Klan Driver** and sign in with the username and password Klan sent.
 
+The app hides its contents from screenshots and the recent-apps view by default, because the numbers are personal. If you want to take screenshots, turn off **Hide my numbers when I switch apps** in Settings.
+
 Each release also has a `.sha256` file next to the APK, so you can check the download is the one the pipeline built:
 
 ```bash
@@ -92,7 +94,7 @@ I designed for a 2 GB phone first and a nice phone second.
 
 - No blur, no heavy animation, no large images. The truck illustrations on the error screens are drawn in code and don't move.
 - The Onest font is bundled with the app (it is under the SIL Open Font Licence, the licence file is in `assets/fonts`). The app never downloads a font, so it looks the same offline.
-- Touch targets are at least 56 dp, and the main actions sit at the bottom of the screen where a thumb reaches. Someone driving a truck may have one hand free.
+- Touch targets are at least 48 dp at the normal text size (Android's own minimum) and grow to 56 dp at Large and 64 dp at Extra large, and the main actions sit at the bottom of the screen where a thumb reaches. Someone driving a truck may have one hand free.
 - Status is never shown by colour alone. Every status has an icon and a word as well: "On target", "Above target", "No data".
 - Text size can be set to Normal, Large or Extra large in Settings, and there is a high contrast switch and a dark theme.
 
@@ -117,6 +119,26 @@ All of this lives in `lib/core/network`.
 - Redirects are switched off, and a "successful" reply that turns out to be an HTML page (a hotel Wi-Fi sign-in page, for example) is treated as no connection instead of being parsed as data.
 - A late answer that arrives after the driver signed out is thrown away.
 
+### Scalability
+
+I took this to mean two things: what happens when many drivers use the app against the same API, and what happens when the app itself has to grow.
+
+**Many drivers, one API**
+
+- The app asks for as little as it can. ETags turn most refreshes into an empty 304 reply. Records come in pages of ten, and only the first page of each area is saved up front, never the whole history (see Working offline).
+- Each thing is fetched once and shared. Home, the area screens and Settings all read the same saved copy of the driver's numbers and profile, so opening another screen doesn't send another request.
+- A bad minute on the server doesn't turn into a flood. Retries back off with random jitter, `Retry-After` is obeyed, repeated taps are collapsed into one request, and a 400 or a 403 is never retried.
+- Nothing about a driver is hard-coded. Targets and bands come from the API, and an area, unit or direction the app has never seen is handled instead of crashing, so Klan can add or change measures without everyone having to update the app.
+
+**An app that can grow**
+
+- Code lives in feature folders (auth, performance, records, home, settings), each split into data, domain and presentation. A new feature is a new folder, and the network, storage and error code in `lib/core` is shared by all of them.
+- Every dependency is behind a small interface (the session store, the cache store, the HTTP client), so tests can swap it, and so could a later change such as an encrypted database.
+
+**What I haven't proved**
+
+I could only test against Klan's single test account, so I have not load-tested anything, and I don't know the API's real rate limits for a few thousand drivers. The only limit I saw was a 429 when I signed in several times within a second. The app is built to behave well when it meets one, but it has not met one at scale.
+
 ### Sessions, and staying signed in
 
 Drivers should not have to type a password every day, but the API limits how long a session can last, so the app has to be honest about it.
@@ -126,7 +148,10 @@ Drivers should not have to type a password every day, but the API limits how lon
 - The session has a hard cap of four days, and refreshing never extends it. When less than 24 hours are left, Home shows a small "Sign in again soon to keep your data fresh" notice with Later and Sign in now buttons. If the session does end, the driver sees a "Welcome back" sheet with their username already filled in, and their saved numbers stay on screen behind it. They only have to type a password.
 - Only a definite 401 ends the session. A timeout, a 503 or a bad signal never signs anyone out.
 - The phone's clock is only used to decide when to show the "sign in again soon" notice. It never decides that a session is over. If the clock says the session has run out, the app asks the server, and only the server's answer signs the driver out. So a wrong or changed clock can't throw someone out, and with no signal the driver simply stays in with their saved numbers.
-- Signing out clears the phone straight away. The server is told to close the session first, with a refreshed token if the old one has timed out. If there is no signal, the app keeps only the session's tokens in the secure storage, and closes the session the next time the app opens or a driver signs in with a connection. They are deleted as soon as the server confirms, or when the session would have ended anyway. The old session is always closed before a new sign-in is made, never after it, so closing an old session can never cut short the one the driver has just started. The session the driver is using is also held in memory, so a phone whose secure storage is slow, full or fails to hand back what was just saved cannot end a session that the server accepted. The saved data is removed key by key rather than with one wipe-everything call, and the previous driver's numbers are cleared before the new session starts, not after. The screens drop their saved state once the Home screen has gone, not while it is still showing, because a screen that rebuilds itself mid sign-out would fetch with no session and keep that failure until the next sign-in.
+- Signing out clears the phone straight away. The server is told to close the session first, with a refreshed token if the old one has timed out. If there is no signal, the app keeps only the session's tokens in the secure storage, and closes the session the next time the app opens or a driver signs in with a connection. They are deleted as soon as the server confirms, or when the session would have ended anyway.
+- The old session is always closed before a new sign-in is made, never after it, so closing an old session can never cut short the one the driver has just started. The previous driver's numbers are also cleared before the new session starts, not after.
+- The session the driver is using is held in memory as well as in the secure storage, so a phone whose storage is slow, full or fails to hand back what was just saved cannot end a session that the server accepted. The saved data is removed key by key rather than with one wipe-everything call.
+- The screens drop their saved state once the Home screen has gone, not while it is still showing. A screen that rebuilt itself in the middle of signing out would fetch with no session and keep that failure until the next sign-in (see "What running it on a phone found").
 - Sign-in problems get their own wording. A wrong password says so, a locked account says the same thing, and a busy server or no signal is not blamed on the password.
 
 ### Security
@@ -140,7 +165,7 @@ Drivers should not have to type a password every day, but the API limits how lon
 
 What I decided not to do, and why:
 
-- **No encrypted database.** The data is anonymised by Klan, it sits in app-private storage that other apps can't read, backups are off, and the screen is protected. Encrypting with SQLCipher adds size and a key to manage, and I couldn't properly test it without a device. I'd add it with more time.
+- **No encrypted database.** The data is anonymised by Klan, it sits in app-private storage that other apps can't read, backups are off, and the screen is protected. Encrypting with SQLCipher adds size and a key to manage, and getting the key handling wrong could lock a driver out of their own saved numbers. I didn't have the time in one weekend to test that properly across different phones, so I left it out. I'd add it with more time.
 - **No certificate pinning.** If the server's certificate rotates, a pinned app locks every driver out until they update, and many of them won't update quickly. For a test API I judged the lockout risk to be worse than the gain.
 - **No inactivity lock or biometric prompt.** It wasn't in the brief, and the session cap and screen privacy already cover the main risks. It would be a good next step.
 
@@ -225,8 +250,8 @@ The brief said to note these. I checked them against the live test API as well a
 
 In rough order of how much I think they'd matter:
 
-1. **Run it on real low-end phones.** Testing on a 2 GB device, with the process killed, the screen rotated and the network flipping, would come first. It is also the only way to check the screen privacy flag and the real Keystore.
-2. **Run UI tests on an emulator in CI**, including the screen privacy flag, which can't be checked in a plain widget test.
+1. **Test on more real low-end phones.** It has run on one physical Android phone and an emulator, but not yet on a 2 GB device with the process killed, the screen rotated and the network flipping. It is also the only way to check the screen privacy flag and the real Keystore across makes.
+2. **Automate the emulator run in CI.** I tried the app on an emulator by hand. With more time the pipeline would boot an emulator on every push and run integration tests that tap through sign in, sign out and the offline screens, and check the screen privacy flag, which a plain widget test can't see.
 3. **Encrypt the local database** and think properly about key handling.
 4. **Add an inactivity lock or biometric prompt** and think about shared phones.
 5. **Let the offline cache go deeper** if Klan wants it, for example the first few pages per area, or a "save this month for offline" button, with a data-use warning.
@@ -235,7 +260,7 @@ In rough order of how much I think they'd matter:
 8. **Add Luganda and Swahili** (and a plain-language pass on every message), since the people using this may not read English comfortably.
 9. **Add trends**, such as how this month compares with the last, once the API offers more than one period.
 10. **Keep dependencies fresh automatically** with a scheduled update bot and a licence report, and pin the GitHub Actions to commit hashes instead of version tags.
-11. **A TalkBack audit** by someone who relies on a screen reader, since I could only check labels and sizes in tests.
+11. **A TalkBack audit** by someone who relies on a screen reader, since I only checked labels and sizes in tests.
 
 ## A walk through the screens
 
@@ -392,3 +417,16 @@ Most tests check that the happy path works. I added `test/chaos` because the rea
 - `screen_chaos_test.dart`: the driver misbehaves, or the screen is odd. Ten refresh taps, double-tapping Sign in, an empty page that must stop the list, duplicate records, landscape, a 320 × 480 phone, a tablet, very long names, nonsense saved settings and a late answer after signing out.
 
 Several of these failed when I first wrote them, and I fixed the app rather than the tests. That is how things like the blank screen on a corrupt database and the unreadable-measure crash got found.
+
+### What running it on a phone found
+
+My tests only check what I thought to check. So I also installed the signed release APK from the pipeline on a physical Android phone and on an emulator, and used it the way a driver would: signing in, signing out, closing the app, losing the signal.
+
+That found a bug none of my tests had caught. After signing out and signing in again, the home screen said "Sign in to update your numbers" and showed no name, even though the password had just been accepted. Typing the password again in the Welcome back sheet made it go away.
+
+I first suspected the API, so I wrote small scripts against it: sign out and straight back in, two sessions at once, closing an old session after a newer one had started, a refresh after ten minutes. All of them behaved. I then ran the app's own session code against the live API, and that was fine too. The cause was in the app. When a driver signs out, the screens' saved state is discarded. That was done while Home was still on screen, so Home rebuilt itself at once, asked for data with no session left, and kept that "session ended" failure until the next sign-in.
+
+The fix was to discard the screens' state only after Home has gone. `sign_in_again_screen_test.dart` now signs in, signs out and signs in again on the real screens, and it failed before the fix. The tests for signing out and for signing in already existed, but none of them did one straight after the other, which is exactly what a driver on a shared phone does.
+
+Around the same time I made a few smaller changes to sessions and sign-out: the phone's clock no longer decides that a session is over, only the server does; a sign-out that can't reach the server is finished later; the session in use is also kept in memory, so a slow secure storage can't end it; and the previous driver's numbers are cleared before the new session starts.
+
